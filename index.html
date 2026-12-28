@@ -913,8 +913,9 @@ function stepper(id) {
 }
 function cardHtml(m) {
   state.sel = state.sel || {};
-  var code = state.sel[m.id] || "", key = code ? m.id + "|" + code : m.id;
-  if (!lookup(key)) { code = ""; key = m.id; }
+  var low = m.quarter ? "q" : m.half ? "h" : "";
+  var code = state.sel[m.id] != null ? state.sel[m.id] : low, key = code ? m.id + "|" + code : m.id;
+  if (!lookup(key)) { code = low; key = code ? m.id + "|" + code : m.id; }
   var opts = !(m.half || m.quarter) ? "" : '<div class="portions" role="group" aria-label="Portion size">' + PORTIONS.filter(function (p) { return m[p[1]] || !p[0]; }).map(function (p) {
     var n = state.cart[p[0] ? m.id + "|" + p[0] : m.id] || 0;
     return '<button type="button" data-por="' + p[0] + '" aria-pressed="' + (p[0] === code) + '"><b>' + p[2] + (n ? " · " + n : "") + "</b><span>" + rupee(m[p[1]]) + "</span></button>";
