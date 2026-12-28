@@ -230,6 +230,10 @@ form.checkout { display: grid; gap: 12px; margin-top: 18px; }
 .star.on { color: var(--gold); }
 .fb-thanks { text-align: center; }
 .fb-thanks .stars-static { color: var(--gold); font-size: 1.5rem; letter-spacing: 3px; }
+.portions { display: flex; gap: 6px; margin: 8px 0; }
+.portions button { flex: 1; min-width: 0; padding: 6px 2px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; line-height: 1.25; }
+.portions button b, .portions button span { display: block; font-size: .8rem; }
+.portions button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 </style>
 </head>
 <body>
@@ -776,7 +780,7 @@ function normalize(i) {
   return {
     id: String(i.id), svc: i.svc, name: String(i.name || ""),
     desc: String(i.desc != null ? i.desc : (base.desc || "")),
-    price: Number(i.price) || 0,
+    price: Number(i.price) || 0, half: Number(i.half) || 0, quarter: Number(i.quarter) || 0,
     veg: i.veg != null ? i.veg !== false : (base.veg !== false),
     tag: String(i.tag != null ? i.tag : (base.tag || "")),
     available: i.available !== false, art: i.art || base.art || "", img: i.img || ""
@@ -787,7 +791,7 @@ function applyMenu(doc) {
   MENU = list.map(normalize).filter(function (m) { return m.name; });
   byId = {};
   MENU.forEach(function (m) { if (m.available) byId[m.id] = m; });
-  Object.keys(state.cart).forEach(function (id) { if (!byId[id]) delete state.cart[id]; });
+  Object.keys(state.cart).forEach(function (id) { if (!lookup(id)) delete state.cart[id]; });
   renderAll();
 }
 function applySettings(doc) {
@@ -826,7 +830,7 @@ function findCoupon(code) {
 function calc() {
   var sub = 0, count = 0, tiffin = false, byS = {};
   Object.keys(state.cart).forEach(function (id) {
-    var m = byId[id]; if (!m) return;
+    var m = lookup(id); if (!m) return;
     var line = m.price * state.cart[id];
     sub += line; count += state.cart[id];
     byS[m.svc] = (byS[m.svc] || 0) + line;
@@ -892,16 +896,33 @@ function mediaHtml(m) {
   if (m.art && ART[m.art]) return art(m.art, m.svc);
   return '<span class="fallback">' + esc((m.name || "?").charAt(0)) + "</span>";
 }
+/* ---- portions: cart key is "id" (full), "id|h" (half) or "id|q" (quarter) ---- */
+var PORTIONS = [["q", "quarter", "Quarter"], ["h", "half", "Half"], ["", "price", "Full"]];
+function lookup(key) {
+  var a = String(key).split("|"), m = byId[a[0]], code = a[1] || "";
+  if (!m) return null;
+  var p = PORTIONS.filter(function (x) { return x[0] === code; })[0];
+  if (!p || (code && !m[p[1]])) return null;
+  var more = m.half || m.quarter;
+  return Object.assign({}, m, { price: m[p[1]], name: m.name + (more ? " (" + p[2] + ")" : "") });
+}
 function stepper(id) {
   var q = state.cart[id] || 0;
   if (!q) return '<button class="add" type="button" data-act="inc">Add</button>';
   return '<span class="step"><button type="button" data-act="dec" aria-label="Remove one">-</button><output aria-live="polite">' + q + '</output><button type="button" data-act="inc" aria-label="Add one"' + (q >= MAX_QTY ? " disabled" : "") + ">+</button></span>";
 }
 function cardHtml(m) {
+  state.sel = state.sel || {};
+  var code = state.sel[m.id] || "", key = code ? m.id + "|" + code : m.id;
+  if (!lookup(key)) { code = ""; key = m.id; }
+  var opts = !(m.half || m.quarter) ? "" : '<div class="portions" role="group" aria-label="Portion size">' + PORTIONS.filter(function (p) { return m[p[1]] || !p[0]; }).map(function (p) {
+    var n = state.cart[p[0] ? m.id + "|" + p[0] : m.id] || 0;
+    return '<button type="button" data-por="' + p[0] + '" aria-pressed="' + (p[0] === code) + '"><b>' + p[2] + (n ? " · " + n : "") + "</b><span>" + rupee(m[p[1]]) + "</span></button>";
+  }).join("") + "</div>";
   var tag = m.tag ? '<span class="tag">' + esc(m.tag) + "</span>" : "";
   return '<li class="card" data-id="' + esc(m.id) + '"><div class="media">' + mediaHtml(m) +
     '<span class="veg' + (m.veg ? "" : " nv") + '" role="img" aria-label="' + (m.veg ? "Vegetarian" : "Non-vegetarian") + '"></span>' + tag + "</div>" +
-    '<div class="body"><h3>' + esc(m.name) + '</h3><p class="desc">' + esc(m.desc) + '</p><div class="foot-row"><span class="price">' + rupee(m.price) + '</span><div class="ctl">' + stepper(m.id) + "</div></div></div></li>";
+    '<div class="body"><h3>' + esc(m.name) + '</h3><p class="desc">' + esc(m.desc) + '</p>' + opts + '<div class="foot-row"><span class="price">' + rupee(lookup(key).price) + '</span><div class="ctl" data-id="' + esc(key) + '">' + stepper(key) + "</div></div></div></li>";
 }
 function renderMenu() {
   var now = curService(), html = "", any = false;
@@ -919,7 +940,7 @@ function renderMenu() {
   $("noResults").textContent = state.q ? "No dishes match your search." : "Nothing is on the menu for this time. Try another section.";
 }
 function lineHtml(id) {
-  var m = byId[id], q = state.cart[id];
+  var m = lookup(id), q = state.cart[id];
   return '<div class="line" data-id="' + esc(id) + '"><div class="lt">' + esc(m.name) + "<small>" + esc(svcName(m.svc)) + '</small></div><span class="lp">' + rupee(m.price * q) + "</span>" + stepper(id) + "</div>";
 }
 function row(label, value) { return "<div><dt>" + esc(label) + "</dt><dd>" + esc(value) + "</dd></div>"; }
@@ -955,7 +976,7 @@ function upiLink(amount, note) {
   return u;
 }
 function renderCart() {
-  var c = calc(), ids = Object.keys(state.cart).filter(function (id) { return byId[id]; });
+  var c = calc(), ids = Object.keys(state.cart).filter(function (id) { return lookup(id); });
   if (!c.tiffin) state.box = false;
   $("boxOpt").innerHTML = c.tiffin ? '<label class="opt"><input type="checkbox" id="boxChk"' + (state.box ? " checked" : "") + '><span><b>Morningbites box (+' + rupee(TIFFIN_CHARGE) + ')</b><small>Optional. Tick only if you want it packed in a box.</small></span></label>' : "";
   $("lines").innerHTML = ids.length ? ids.map(lineHtml).join("") : '<div class="empty-cart">Your cart is empty. Add dishes from the menu.</div>';
@@ -987,7 +1008,7 @@ function renderCart() {
 function delivery() { return state.mode === "delivery"; }
 function renderAll() { renderMenu(); renderPickup(); renderCart(); renderReorder(); }
 function renderReorder() {
-  var last = readLast(), ok = !!(last && last.items && last.items.some(function (i) { return byId[i.id]; }));
+  var last = readLast(), ok = !!(last && last.items && last.items.some(function (i) { return lookup(i.id); }));
   $("reorderBtn").hidden = !ok;
 }
 
@@ -1003,6 +1024,11 @@ function onStep(e) {
   var host = b.closest("[data-id]");
   change(host.getAttribute("data-id"), b.getAttribute("data-act") === "inc" ? 1 : -1);
 }
+$("menu").addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-por]"); if (!b) return;
+  state.sel[b.closest("li[data-id]").getAttribute("data-id")] = b.getAttribute("data-por");
+  renderMenu();
+});
 $("menu").addEventListener("click", onStep);
 $("lines").addEventListener("click", onStep);
 $("boxOpt").addEventListener("change", function (e) { if (e.target.id === "boxChk") { state.box = e.target.checked; renderCart(); } });
@@ -1024,7 +1050,7 @@ function setMode(m) {
   state.mode = m;
   var removed = false;
   if (m === "dine") {
-    Object.keys(state.cart).forEach(function (id) { if (byId[id] && byId[id].svc === "tiffin") { delete state.cart[id]; removed = true; } });
+    Object.keys(state.cart).forEach(function (id) { if (lookup(id) && lookup(id).svc === "tiffin") { delete state.cart[id]; removed = true; } });
     if (state.tab === "tiffin") state.tab = "all";
   }
   document.querySelectorAll(".mode").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-mode") === m)); });
@@ -1058,7 +1084,7 @@ function rememberDevice(o) {
 $("reorderBtn").addEventListener("click", function () {
   var last = readLast(); if (!last) return;
   var added = 0;
-  (last.items || []).forEach(function (i) { if (byId[i.id]) { state.cart[i.id] = Math.min(i.qty, MAX_QTY); added++; } });
+  (last.items || []).forEach(function (i) { if (lookup(i.id)) { state.cart[i.id] = Math.min(i.qty, MAX_QTY); added++; } });
   if (last.address && state.mode === "delivery") $("f-addr").value = last.address;
   renderAll();
   notify(added ? "Your last order is in the cart." : "Those dishes are not available right now.");
@@ -1227,8 +1253,8 @@ $("orderForm").addEventListener("submit", function (e) {
   var order = {
     no: no, type: type, mode: mode, pickup: mode === "dine" ? "" : pickupLabel($("f-time").value), address: mode === "delivery" ? addr : "",
     payment: payment, name: name, phone: phone, notes: $("f-notes").value.trim(),
-    items: Object.keys(state.cart).filter(function (id) { return byId[id]; }).map(function (id) {
-      return { id: id, name: byId[id].name, svc: byId[id].svc, qty: state.cart[id], price: byId[id].price };
+    items: Object.keys(state.cart).filter(function (id) { return lookup(id); }).map(function (id) {
+      return { id: id, name: lookup(id).name, svc: lookup(id).svc, qty: state.cart[id], price: lookup(id).price };
     }),
     subtotal: c.sub, coupon: c.couponCode, offer: c.offer, discount: c.disc, gst: c.gst, tiffinBox: c.box,
     deliveryFee: c.delivery, total: c.total, coins: c.coins
